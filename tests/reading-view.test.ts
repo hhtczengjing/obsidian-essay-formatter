@@ -1,11 +1,8 @@
 // @vitest-environment jsdom
 
 import { describe, expect, it } from "vitest";
-import { parseEssay, type EssayModel } from "../src/essay-model";
-import {
-  decorateReadingSection,
-  decorateReadingSectionByHeadings,
-} from "../src/reading-view";
+import { parseEssay, resolveEssay, type EssayModel } from "../src/essay-model";
+import { decorateReadingSection } from "../src/reading-view";
 
 const MARKDOWN = [
   "## 一、范文展示",
@@ -23,6 +20,15 @@ const MARKDOWN = [
 function model(): EssayModel {
   const result = parseEssay(MARKDOWN);
   if (!result) throw new Error("Invalid test fixture");
+  return result;
+}
+
+function markedModel(markdown: string): EssayModel {
+  const result = resolveEssay(markdown, "notes/任意目录/范文.md", {
+    explicitMarkersEnabled: true,
+    rules: [],
+  });
+  if (!result) throw new Error("Invalid marked test fixture");
   return result;
 }
 
@@ -133,21 +139,16 @@ describe("decorateReadingSection", () => {
       "<p>第一段。</p>",
       "<p>第二段。</p>",
     ].join("");
-    expect(decorateReadingSectionByHeadings(el)).toBe(true);
+    expect(decorateReadingSection(el, model(), section(0, 6))).toBe(true);
     expect(el.querySelectorAll(".oe-essay-block")).toHaveLength(3);
     expect(el.querySelector("h3")?.classList.contains("oe-essay-first")).toBe(true);
     expect(el.querySelector("p:last-child")?.classList.contains("oe-essay-last")).toBe(true);
   });
 
-  it("rejects direct rendering without the fixed start or with unsupported content", () => {
-    const noStart = document.createElement("div");
-    noStart.innerHTML = "<h3>标题</h3><p>正文</p>";
-    expect(decorateReadingSectionByHeadings(noStart)).toBe(false);
-    expect(noStart.querySelector(".oe-essay-block")).toBeNull();
-
+  it("rejects rendered content that does not match the parsed source", () => {
     const unsupported = fullFixture();
     unsupported.insertBefore(document.createElement("pre"), unsupported.querySelector("h3 + p"));
-    expect(decorateReadingSectionByHeadings(unsupported)).toBe(false);
+    expect(decorateReadingSection(unsupported, model(), section(0, 9))).toBe(false);
     expect(unsupported.querySelector(".oe-essay-block")).toBeNull();
   });
 
@@ -161,8 +162,158 @@ describe("decorateReadingSection", () => {
       "<h2>二、范文解读</h2>",
     ].join("");
 
-    expect(decorateReadingSectionByHeadings(el)).toBe(false);
+    expect(decorateReadingSection(el, model(), section(0, 9))).toBe(false);
     expect(el.querySelector(".oe-essay-block")).toBeNull();
+  });
+
+  it("decorates titleless custom heading rules without creating a title", () => {
+    const el = document.createElement("div");
+    el.innerHTML = [
+      "<h2>作品开始</h2>",
+      "<p>第一段。</p>",
+      "<p>第二段。</p>",
+      "<h2>作品结束</h2>",
+    ].join("");
+    const originalChildren = Array.from(el.children);
+
+    const markdown = "## 作品开始\n第一段。\n\n第二段。\n## 作品结束";
+    const parsed = parseEssay(markdown, {
+      startHeading: "作品开始",
+      endHeading: "作品结束",
+    });
+    if (!parsed) throw new Error("Invalid custom titleless fixture");
+    expect(decorateReadingSection(el, parsed, section(0, 4, markdown))).toBe(true);
+    expect(el.querySelector("h3")).toBeNull();
+    expect(el.querySelector(".oe-essay-title")).toBeNull();
+    expect(el.querySelectorAll(".oe-essay-paragraph")).toHaveLength(2);
+    expect(el.querySelector("p")?.classList.contains("oe-essay-first")).toBe(true);
+    expect(el.querySelectorAll("p")[1].classList.contains("oe-essay-last")).toBe(true);
+    expect(Array.from(el.children)).toEqual(originalChildren);
+  });
+
+  it("source-verifies a titleless heading region without styling later analysis", () => {
+    const markdown = "## 一、范文展示\n第一段。\n\n第二段。\n## 二、范文解读\n解读内容。";
+    const parsed = parseEssay(markdown);
+    if (!parsed) throw new Error("Invalid titleless fixture");
+    const el = document.createElement("div");
+    el.innerHTML = [
+      "<h2>一、范文展示</h2>",
+      "<p>第一段。</p>",
+      "<p>第二段。</p>",
+      "<h2>二、范文解读</h2>",
+      "<p>解读内容。</p>",
+    ].join("");
+
+    expect(decorateReadingSection(el, parsed, section(0, 4, markdown))).toBe(true);
+    expect(el.querySelectorAll(".oe-essay-block")).toHaveLength(2);
+    expect(el.querySelector("p")?.classList.contains("oe-essay-first")).toBe(true);
+    expect(el.querySelectorAll("p")[1].classList.contains("oe-essay-last")).toBe(true);
+    expect(el.querySelectorAll("p")[2].classList.contains("oe-essay-block")).toBe(false);
+  });
+
+  it("matches a titled marked region as a contiguous subsequence among unrelated content", () => {
+    const markdown = [
+      "标记前。",
+      "<!-- essay-formatter start -->",
+      "### 标记标题",
+      "第一段。",
+      "",
+      "第二段。",
+      "<!-- essay-formatter end -->",
+      "标记后。",
+    ].join("\n");
+    const el = document.createElement("div");
+    el.innerHTML = [
+      "<p>标记前。</p>",
+      "<h3>标记标题</h3>",
+      "<p>第一段。</p>",
+      "<p>第二段。</p>",
+      "<p>标记后。</p>",
+    ].join("");
+
+    expect(decorateReadingSection(el, markedModel(markdown), section(0, 7, markdown))).toBe(true);
+    const paragraphs = el.querySelectorAll("p");
+    expect(paragraphs[0].classList.contains("oe-essay-block")).toBe(false);
+    expect(paragraphs[3].classList.contains("oe-essay-block")).toBe(false);
+    expect(el.querySelector("h3")?.classList.contains("oe-essay-first")).toBe(true);
+    expect(paragraphs[2].classList.contains("oe-essay-last")).toBe(true);
+  });
+
+  it("matches a titleless marked region without touching surrounding paragraphs", () => {
+    const markdown = [
+      "标记前。",
+      "<!-- essay-formatter start -->",
+      "第一段。",
+      "",
+      "第二段。",
+      "<!-- essay-formatter end -->",
+      "标记后。",
+    ].join("\n");
+    const el = document.createElement("div");
+    el.innerHTML = "<p>标记前。</p><p>第一段。</p><p>第二段。</p><p>标记后。</p>";
+
+    expect(decorateReadingSection(el, markedModel(markdown), section(0, 6, markdown))).toBe(true);
+    const paragraphs = el.querySelectorAll("p");
+    expect(paragraphs[0].classList.contains("oe-essay-block")).toBe(false);
+    expect(paragraphs[1].classList.contains("oe-essay-first")).toBe(true);
+    expect(paragraphs[2].classList.contains("oe-essay-last")).toBe(true);
+    expect(paragraphs[3].classList.contains("oe-essay-block")).toBe(false);
+    expect(el.querySelector(".oe-essay-title")).toBeNull();
+  });
+
+  it("gives a single marked paragraph both boundary classes", () => {
+    const markdown = "<!-- essay-formatter start -->\n唯一正文。\n<!-- essay-formatter end -->";
+    const el = document.createElement("div");
+    el.innerHTML = "<!-- essay-formatter start --><p>唯一正文。</p><!-- essay-formatter end -->";
+
+    expect(decorateReadingSection(el, markedModel(markdown), section(0, 2, markdown))).toBe(true);
+    const paragraph = el.querySelector("p");
+    expect(paragraph?.classList.contains("oe-essay-first")).toBe(true);
+    expect(paragraph?.classList.contains("oe-essay-last")).toBe(true);
+    expect(paragraph?.classList.contains("oe-essay-title")).toBe(false);
+  });
+
+  it("fails closed for ambiguous or interrupted marked sequences", () => {
+    const duplicateMarkdown = "相同正文。\n<!-- essay-formatter start -->\n相同正文。\n<!-- essay-formatter end -->";
+    const duplicate = document.createElement("div");
+    duplicate.innerHTML = "<p>相同正文。</p><p>相同正文。</p>";
+    expect(decorateReadingSection(
+      duplicate,
+      markedModel(duplicateMarkdown),
+      section(0, 3, duplicateMarkdown),
+    )).toBe(false);
+    expect(duplicate.querySelector(".oe-essay-block")).toBeNull();
+
+    const markdown = "<!-- essay-formatter start -->\n第一段。\n\n第二段。\n<!-- essay-formatter end -->";
+    const interrupted = document.createElement("div");
+    interrupted.innerHTML = "<p>第一段。</p><div>其他块</div><p>第二段。</p>";
+    expect(decorateReadingSection(interrupted, markedModel(markdown), section(0, 4, markdown))).toBe(false);
+    expect(interrupted.querySelector(".oe-essay-block")).toBeNull();
+  });
+
+  it("uses the actual matched H2 for titleless regex-rule DOM verification", () => {
+    const markdown = "## 第一节：案例展示\n正文一\n\n正文二\n## 附录：结束\n后续内容。";
+    const parsed = parseEssay(markdown, {
+      matchMode: "regex",
+      startHeading: "^第[一二三四五六七八九十]+节：",
+      endHeading: "^附录：",
+    });
+    if (!parsed) throw new Error("Invalid regex-rule fixture");
+    expect(parsed.startHeading).toBe("第一节：案例展示");
+
+    const el = document.createElement("div");
+    el.innerHTML = [
+      "<h2>第一节：案例展示</h2>",
+      "<p>正文一</p>",
+      "<p>正文二</p>",
+      "<h2>附录：结束</h2>",
+      "<p>后续内容。</p>",
+    ].join("");
+    expect(decorateReadingSection(el, parsed, section(0, 5, markdown))).toBe(true);
+    expect(el.querySelectorAll(".oe-essay-paragraph")).toHaveLength(2);
+    expect(el.querySelector("p")?.classList.contains("oe-essay-first")).toBe(true);
+    expect(el.querySelectorAll("p")[1].classList.contains("oe-essay-last")).toBe(true);
+    expect(el.querySelectorAll("p")[2].classList.contains("oe-essay-block")).toBe(false);
   });
 
   it("is idempotent", () => {
