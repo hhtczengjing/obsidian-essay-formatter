@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "node esbuild.config.mjs",
     "build": "tsc -noEmit && node esbuild.config.mjs production",
-    "test": "vitest run tests/parser.test.ts tests/reading-view.test.ts",
+    "test": "vitest run tests/parser.test.ts tests/reading-view.test.ts tests/settings.test.ts",
     "test:corpus": "vitest run tests/corpus.test.ts",
     "verify": "npm run build && npm test && npm run test:corpus",
     "deploy": "npm run build && PLUGIN_DIR=\"${VAULT_HOME:-$HOME/Documents/knowledge-vault}/.obsidian/plugins/obsidian-essay-formatter\" && mkdir -p \"$PLUGIN_DIR\" && cp main.js manifest.json styles.css \"$PLUGIN_DIR/\" && printf 'Deployed to %s\\n' \"$PLUGIN_DIR\""

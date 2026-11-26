@@ -1,7 +1,13 @@
-export const ESSAY_DIRECTORY = "notes/14-热点话题100个/参考范文篇/";
+import {
+  compileHeadingRegex,
+  DEFAULT_ESSAY_RULE,
+  ESSAY_DIRECTORY,
+  normalizeRuleDirectory,
+  type EssayFormatterSettings,
+  type EssayRule,
+} from "./settings";
 
-const START_HEADING = "一、范文展示";
-const END_HEADING = "二、范文解读";
+export { ESSAY_DIRECTORY };
 
 export interface SourceLineRange {
   /** Zero-based line number. */
@@ -34,17 +40,21 @@ export interface EssayParagraph {
   text: string;
 }
 
+export type EssayBoundaryKind = "headings" | "markers";
+
 export interface EssayModel {
-  startHeadingLine: number;
-  endHeadingLine: number;
+  boundaryKind: EssayBoundaryKind;
+  startBoundaryLine: number;
+  endBoundaryLine: number;
+  startHeading: string | null;
   startLine: number;
   endLine: number;
   title: {
     text: string;
     source: SourceLineRange;
-  };
+  } | null;
   paragraphs: EssayParagraph[];
-  /** Every line from the title through the final paragraph, including blanks. */
+  /** Every line from the optional title or first paragraph through the final paragraph. */
   lines: EssayLine[];
 }
 
@@ -58,13 +68,35 @@ interface Heading {
   text: string;
 }
 
-export function isTargetEssayPath(path: string): boolean {
-  if (!path.startsWith(ESSAY_DIRECTORY) || !path.endsWith(".md")) {
+interface ParsedSource {
+  lines: SourceLineRange[];
+  outsideFences: boolean[];
+}
+
+type HeadingRule = Pick<EssayRule, "startHeading" | "endHeading"> &
+  Partial<Pick<EssayRule, "matchMode">>;
+
+export function matchesEssayRulePath(path: string, rule: Pick<EssayRule, "directory">): boolean {
+  const directory = normalizeRuleDirectory(rule.directory);
+  if (!directory || path.startsWith("/") || !path.endsWith(".md")) {
     return false;
   }
 
-  const filename = path.slice(ESSAY_DIRECTORY.length);
+  const prefix = `${directory}/`;
+  if (!path.startsWith(prefix)) {
+    return false;
+  }
+
+  const filename = path.slice(prefix.length);
   return filename.length > ".md".length && !filename.includes("/");
+}
+
+export function isTargetEssayPath(path: string): boolean {
+  return matchesEssayRulePath(path, DEFAULT_ESSAY_RULE);
+}
+
+export function getMatchingEssayRules(path: string, rules: EssayRule[]): EssayRule[] {
+  return rules.filter((rule) => rule.enabled && matchesEssayRulePath(path, rule));
 }
 
 function splitSourceLines(markdown: string): SourceLineRange[] {
@@ -166,6 +198,11 @@ function findLinesOutsideFences(lines: SourceLineRange[]): boolean[] {
   return outside;
 }
 
+function readEssayMarker(text: string): "start" | "end" | null {
+  const match = text.match(/^ {0,3}<!-- essay-formatter (start|end) -->[\t ]*$/);
+  return match ? (match[1] as "start" | "end") : null;
+}
+
 function isSupportedParagraphLine(text: string): boolean {
   if (/^ {4,}/.test(text)) {
     return false;
@@ -178,59 +215,52 @@ function isSupportedParagraphLine(text: string): boolean {
   return !/^ {0,3}(?:(?:\*[\t ]*){3,}|(?:-[\t ]*){3,}|(?:_[\t ]*){3,})$/.test(text);
 }
 
-export function parseEssay(markdown: string): EssayModel | null {
-  const sourceLines = splitSourceLines(markdown);
-  const outsideFences = findLinesOutsideFences(sourceLines);
-  const startCandidates: number[] = [];
-  const endCandidates: number[] = [];
+function parseSource(markdown: string): ParsedSource {
+  const lines = splitSourceLines(markdown);
+  return { lines, outsideFences: findLinesOutsideFences(lines) };
+}
 
-  for (const line of sourceLines) {
-    if (!outsideFences[line.line]) {
-      continue;
-    }
-    const heading = readHeading(line.text);
-    if (heading?.level !== 2) {
-      continue;
-    }
-    if (heading.text === START_HEADING) {
-      startCandidates.push(line.line);
-    } else if (heading.text === END_HEADING) {
-      endCandidates.push(line.line);
-    }
-  }
-
-  if (startCandidates.length !== 1 || endCandidates.length !== 1) {
+function parseRegion(
+  source: ParsedSource,
+  startBoundaryLine: number,
+  endBoundaryLine: number,
+  boundaryKind: EssayBoundaryKind,
+  startHeading: string | null,
+): EssayModel | null {
+  if (startBoundaryLine >= endBoundaryLine) {
     return null;
   }
 
-  const startHeadingLine = startCandidates[0];
-  const endHeadingLine = endCandidates[0];
-  if (startHeadingLine >= endHeadingLine) {
+  const allInnerLines = source.lines.slice(startBoundaryLine + 1, endBoundaryLine);
+  if (allInnerLines.some((line) => !source.outsideFences[line.line])) {
     return null;
   }
 
-  const innerLines = sourceLines.slice(startHeadingLine + 1, endHeadingLine);
-  if (innerLines.some((line) => !outsideFences[line.line])) {
-    return null;
-  }
-
+  // When marker recognition is disabled, existing heading rules can still format
+  // a marked note without treating the invisible HTML comments as paragraphs.
+  const innerLines = allInnerLines.filter(
+    (line) => boundaryKind === "markers" || readEssayMarker(line.text) === null,
+  );
   const contentLines = innerLines.filter((line) => line.text.trim().length > 0);
-  if (contentLines.length < 2) {
+  if (contentLines.length === 0) {
     return null;
   }
 
-  const titleLine = contentLines[0];
-  const titleHeading = readHeading(titleLine.text);
-  if (!titleHeading || titleHeading.level !== 3 || !titleHeading.text) {
+  const firstContentLine = contentLines[0];
+  const firstHeading = readHeading(firstContentLine.text);
+  const titleHeading = firstHeading?.level === 3 && firstHeading.text ? firstHeading : null;
+  const titleLine = titleHeading ? firstContentLine : null;
+  const paragraphContentLines = titleLine ? contentLines.slice(1) : contentLines;
+  if (paragraphContentLines.length === 0) {
     return null;
   }
 
   const headingCount = contentLines.filter((line) => readHeading(line.text) !== null).length;
-  if (headingCount !== 1) {
+  if (headingCount !== (titleLine ? 1 : 0)) {
     return null;
   }
 
-  if (contentLines.slice(1).some((line) => !isSupportedParagraphLine(line.text))) {
+  if (paragraphContentLines.some((line) => !isSupportedParagraphLine(line.text))) {
     return null;
   }
 
@@ -253,7 +283,7 @@ export function parseEssay(markdown: string): EssayModel | null {
     current = [];
   };
 
-  for (const line of innerLines.filter((line) => line.line > titleLine.line)) {
+  for (const line of innerLines.filter((line) => !titleLine || line.line > titleLine.line)) {
     if (line.text.trim().length === 0) {
       finishParagraph();
     } else {
@@ -267,7 +297,7 @@ export function parseEssay(markdown: string): EssayModel | null {
   }
 
   const lastParagraph = paragraphs[paragraphs.length - 1];
-  const startLine = titleLine.line;
+  const startLine = titleLine?.line ?? paragraphs[0].startLine;
   const endLine = lastParagraph.endLine;
   const paragraphByLine = new Map<number, EssayParagraph>();
   for (const paragraph of paragraphs) {
@@ -276,11 +306,11 @@ export function parseEssay(markdown: string): EssayModel | null {
     }
   }
 
-  const lines = sourceLines.slice(startLine, endLine + 1).map((line): EssayLine => {
+  const lines = source.lines.slice(startLine, endLine + 1).map((line): EssayLine => {
     const paragraph = paragraphByLine.get(line.line) ?? null;
     return {
       ...line,
-      kind: line.line === titleLine.line ? "title" : paragraph ? "paragraph" : "blank",
+      kind: line.line === titleLine?.line ? "title" : paragraph ? "paragraph" : "blank",
       paragraphIndex: paragraph?.index ?? null,
       isParagraphStart: paragraph?.startLine === line.line,
       isRegionStart: line.line === startLine,
@@ -289,15 +319,114 @@ export function parseEssay(markdown: string): EssayModel | null {
   });
 
   return {
-    startHeadingLine,
-    endHeadingLine,
+    boundaryKind,
+    startBoundaryLine,
+    endBoundaryLine,
+    startHeading,
     startLine,
     endLine,
-    title: {
-      text: titleHeading.text,
-      source: { ...titleLine },
-    },
+    title: titleLine && titleHeading
+      ? {
+          text: titleHeading.text,
+          source: { ...titleLine },
+        }
+      : null,
     paragraphs,
     lines,
   };
+}
+
+function parseHeadingEssay(source: ParsedSource, rule: HeadingRule): EssayModel | null {
+  const regexMode = rule.matchMode === "regex";
+  const startRegex = regexMode ? compileHeadingRegex(rule.startHeading) : null;
+  const endRegex = regexMode ? compileHeadingRegex(rule.endHeading) : null;
+  if (regexMode && (!startRegex || !endRegex)) {
+    return null;
+  }
+
+  const startCandidates: number[] = [];
+  const endCandidates: number[] = [];
+
+  for (const line of source.lines) {
+    if (!source.outsideFences[line.line]) {
+      continue;
+    }
+    const heading = readHeading(line.text);
+    if (heading?.level !== 2) {
+      continue;
+    }
+
+    const isStart = startRegex ? startRegex.test(heading.text) : heading.text === rule.startHeading;
+    const isEnd = endRegex ? endRegex.test(heading.text) : heading.text === rule.endHeading;
+    if (isStart) {
+      startCandidates.push(line.line);
+    }
+    if (isEnd) {
+      endCandidates.push(line.line);
+    }
+  }
+
+  if (startCandidates.length !== 1 || endCandidates.length !== 1) {
+    return null;
+  }
+
+  const actualStartHeading = readHeading(source.lines[startCandidates[0]].text)?.text;
+  if (!actualStartHeading) {
+    return null;
+  }
+
+  return parseRegion(
+    source,
+    startCandidates[0],
+    endCandidates[0],
+    "headings",
+    actualStartHeading,
+  );
+}
+
+export function parseEssay(
+  markdown: string,
+  rule: HeadingRule = DEFAULT_ESSAY_RULE,
+): EssayModel | null {
+  return parseHeadingEssay(parseSource(markdown), rule);
+}
+
+export function resolveEssay(
+  markdown: string,
+  sourcePath: string,
+  settings: Pick<EssayFormatterSettings, "explicitMarkersEnabled" | "rules">,
+): EssayModel | null {
+  const source = parseSource(markdown);
+
+  if (settings.explicitMarkersEnabled) {
+    const startCandidates: number[] = [];
+    const endCandidates: number[] = [];
+    for (const line of source.lines) {
+      if (!source.outsideFences[line.line]) {
+        continue;
+      }
+      const marker = readEssayMarker(line.text);
+      if (marker === "start") {
+        startCandidates.push(line.line);
+      } else if (marker === "end") {
+        endCandidates.push(line.line);
+      }
+    }
+
+    if (startCandidates.length > 0 || endCandidates.length > 0) {
+      if (startCandidates.length !== 1 || endCandidates.length !== 1) {
+        return null;
+      }
+      return parseRegion(source, startCandidates[0], endCandidates[0], "markers", null);
+    }
+  }
+
+  for (const rule of getMatchingEssayRules(sourcePath, settings.rules)) {
+    const model = parseHeadingEssay(source, rule);
+    if (model) {
+      return model;
+    }
+  }
+
+  return null;
 }

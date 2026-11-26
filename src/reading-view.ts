@@ -80,53 +80,6 @@ function collectTopLevelBlocks(el: HTMLElement): RenderedBlock[] {
   return blocks;
 }
 
-/**
- * Fast path for Obsidian's heading-based sections. The ending H2 may belong to
- * the next section, so only the fixed start heading is required here.
- */
-export function decorateReadingSectionByHeadings(el: HTMLElement): boolean {
-  const blocks = collectTopLevelBlocks(el);
-  const startIndexes = blocks
-    .map((block, index) => ({ block, index }))
-    .filter(
-      ({ block }) =>
-        block.kind === "h2" && normalizeText(block.node.textContent ?? "") === "一、范文展示",
-    )
-    .map(({ index }) => index);
-  if (startIndexes.length !== 1) {
-    return false;
-  }
-
-  const content: RenderedBlock[] = [];
-  for (let index = startIndexes[0] + 1; index < blocks.length; index += 1) {
-    const block = blocks[index];
-    if (block.kind === "h2") {
-      if (normalizeText(block.node.textContent ?? "") !== "二、范文解读") {
-        return false;
-      }
-      break;
-    }
-    content.push(block);
-  }
-
-  if (
-    content.length < 2 ||
-    content[0].kind !== "h3" ||
-    content.slice(1).some((block) => block.kind !== "p")
-  ) {
-    return false;
-  }
-
-  content.forEach(({ host, node }, index) => {
-    host.classList.add("oe-essay-host");
-    node.classList.add("oe-essay-block");
-    node.classList.add(index === 0 ? "oe-essay-title" : "oe-essay-paragraph");
-    if (index === 0) node.classList.add("oe-essay-first");
-    if (index === content.length - 1) node.classList.add("oe-essay-last");
-  });
-  return true;
-}
-
 function expectedBlocksForSection(model: EssayModel, section: ReadingSectionSnapshot): ExpectedBlock[] {
   const sectionLines = section.text.split(/\r?\n/).map((line) => line.replace(/\r$/, ""));
   const hasExactSourceLine = (line: number, text: string) => {
@@ -143,7 +96,7 @@ function expectedBlocksForSection(model: EssayModel, section: ReadingSectionSnap
   };
 
   const expected: ExpectedBlock[] = [];
-  if (hasExactSourceLine(model.title.source.line, model.title.source.text)) {
+  if (model.title && hasExactSourceLine(model.title.source.line, model.title.source.text)) {
     expected.push({
       kind: "title",
       line: model.title.source.line,
@@ -172,6 +125,91 @@ function expectedBlocksForSection(model: EssayModel, section: ReadingSectionSnap
   return expected.sort((left, right) => left.line - right.line);
 }
 
+function matchesExpectedBlock(candidate: RenderedBlock, expected: ExpectedBlock): boolean {
+  const expectedKind = expected.kind === "title" ? "h3" : "p";
+  return (
+    candidate.kind === expectedKind &&
+    normalizeText(candidate.node.textContent ?? "") === markdownToPlainText(expected.text)
+  );
+}
+
+function markerCandidates(
+  blocks: RenderedBlock[],
+  expected: ExpectedBlock[],
+): RenderedBlock[] | null {
+  const matchingStarts: number[] = [];
+  for (let start = 0; start + expected.length <= blocks.length; start += 1) {
+    if (expected.every((expectedBlock, index) => matchesExpectedBlock(blocks[start + index], expectedBlock))) {
+      matchingStarts.push(start);
+    }
+  }
+
+  return matchingStarts.length === 1
+    ? blocks.slice(matchingStarts[0], matchingStarts[0] + expected.length)
+    : null;
+}
+
+function headingCandidates(
+  blocks: RenderedBlock[],
+  expected: ExpectedBlock[],
+  model: EssayModel,
+): RenderedBlock[] | null {
+  let candidates: RenderedBlock[];
+
+  if (expected[0].kind === "title") {
+    if (!model.title) {
+      return null;
+    }
+    const titleIndexes = blocks
+      .map((block, index) => ({ block, index }))
+      .filter(
+        ({ block }) =>
+          block.kind === "h3" && normalizeText(block.node.textContent ?? "") === model.title?.text,
+      )
+      .map(({ index }) => index);
+    if (titleIndexes.length !== 1) {
+      return null;
+    }
+
+    const titleIndex = titleIndexes[0];
+    candidates = [];
+    for (let index = titleIndex; index < blocks.length; index += 1) {
+      if (blocks[index].kind === "h2") {
+        break;
+      }
+      candidates.push(blocks[index]);
+    }
+  } else {
+    const startIndexes = model.startHeading
+      ? blocks
+          .map((block, index) => ({ block, index }))
+          .filter(
+            ({ block }) =>
+              block.kind === "h2" &&
+              normalizeText(block.node.textContent ?? "") === model.startHeading,
+          )
+          .map(({ index }) => index)
+      : [];
+
+    if (startIndexes.length === 1) {
+      candidates = [];
+      for (let index = startIndexes[0] + 1; index < blocks.length; index += 1) {
+        if (blocks[index].kind === "h2") {
+          break;
+        }
+        candidates.push(blocks[index]);
+      }
+    } else {
+      candidates = blocks.filter((block) => block.kind !== "h2");
+    }
+  }
+
+  return candidates.length === expected.length &&
+    expected.every((expectedBlock, index) => matchesExpectedBlock(candidates[index], expectedBlock))
+    ? candidates
+    : null;
+}
+
 /**
  * Adds classes only after the rendered blocks match the parsed source exactly.
  * It never creates, moves, removes or rewrites a DOM node.
@@ -187,45 +225,10 @@ export function decorateReadingSection(
   }
 
   const blocks = collectTopLevelBlocks(el);
-  let candidates: RenderedBlock[];
-
-  if (expected[0].kind === "title") {
-    const titleIndexes = blocks
-      .map((block, index) => ({ block, index }))
-      .filter(
-        ({ block }) =>
-          block.kind === "h3" && normalizeText(block.node.textContent ?? "") === model.title.text,
-      )
-      .map(({ index }) => index);
-    if (titleIndexes.length !== 1) {
-      return false;
-    }
-
-    const titleIndex = titleIndexes[0];
-    candidates = [];
-    for (let index = titleIndex; index < blocks.length; index += 1) {
-      if (blocks[index].kind === "h2") {
-        break;
-      }
-      candidates.push(blocks[index]);
-    }
-  } else {
-    candidates = blocks.filter((block) => block.kind !== "h2");
-  }
-
-  if (candidates.length !== expected.length) {
-    return false;
-  }
-
-  const matches = expected.every((expectedBlock, index) => {
-    const candidate = candidates[index];
-    const expectedKind = expectedBlock.kind === "title" ? "h3" : "p";
-    return (
-      candidate.kind === expectedKind &&
-      normalizeText(candidate.node.textContent ?? "") === markdownToPlainText(expectedBlock.text)
-    );
-  });
-  if (!matches) {
+  const candidates = model.boundaryKind === "markers"
+    ? markerCandidates(blocks, expected)
+    : headingCandidates(blocks, expected, model);
+  if (!candidates) {
     return false;
   }
 
