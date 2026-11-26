@@ -1,0 +1,9 @@
+{
+  "id": "obsidian-essay-formatter",
+  "name": "热点范文排版",
+  "version": "0.1.0",
+  "minAppVersion": "1.15.1",
+  "description": "自动美化参考范文篇的标题和段落，不修改 Markdown 正文。",
+  "author": "zengjing",
+  "isDesktopOnly": false
+}

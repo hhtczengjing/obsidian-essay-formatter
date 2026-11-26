@@ -1,0 +1,34 @@
+{
+  "name": "obsidian-essay-formatter",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Non-destructive paper-style formatting for reference essays in Obsidian reading view",
+  "main": "main.js",
+  "scripts": {
+    "dev": "node esbuild.config.mjs",
+    "build": "tsc -noEmit && node esbuild.config.mjs production",
+    "test": "vitest run tests/parser.test.ts tests/reading-view.test.ts",
+    "test:corpus": "vitest run tests/corpus.test.ts",
+    "verify": "npm run build && npm test && npm run test:corpus",
+    "deploy": "npm run build && PLUGIN_DIR=\"${VAULT_HOME:-$HOME/Documents/knowledge-vault}/.obsidian/plugins/obsidian-essay-formatter\" && mkdir -p \"$PLUGIN_DIR\" && cp main.js manifest.json styles.css \"$PLUGIN_DIR/\" && printf 'Deployed to %s\\n' \"$PLUGIN_DIR\""
+  },
+  "keywords": [
+    "obsidian",
+    "plugin",
+    "essay",
+    "typography"
+  ],
+  "author": "zengjing",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "esbuild": "^0.25.0",
+    "jsdom": "^27.0.0",
+    "obsidian": "latest",
+    "typescript": "^5.9.0",
+    "vitest": "^4.0.0"
+  }
+}

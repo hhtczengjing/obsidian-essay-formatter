@@ -1,0 +1,69 @@
+body.obsidian-essay-formatter-enabled {
+  --oe-essay-paper: #fbf7ee;
+  --oe-essay-ink: #302b24;
+  --oe-essay-title-ink: #5b4630;
+  --oe-essay-border: #e4d8c2;
+  --oe-essay-font: "Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", serif;
+  --oe-essay-padding-inline: clamp(1.25rem, 3vw, 2.4rem);
+}
+
+body.theme-dark.obsidian-essay-formatter-enabled {
+  --oe-essay-paper: #25231f;
+  --oe-essay-ink: #ded8cb;
+  --oe-essay-title-ink: #dfcba8;
+  --oe-essay-border: #4b4336;
+}
+
+/* Reading view: style existing blocks without changing the rendered DOM tree. */
+body.obsidian-essay-formatter-enabled .markdown-reading-view .oe-essay-host {
+  margin-block: 0 !important;
+}
+
+body.obsidian-essay-formatter-enabled .markdown-reading-view .oe-essay-block {
+  box-sizing: border-box;
+  margin-block: 0 !important;
+  padding-inline: var(--oe-essay-padding-inline);
+  border-inline: 1px solid var(--oe-essay-border);
+  background-color: var(--oe-essay-paper);
+  color: var(--oe-essay-ink);
+  font-family: var(--oe-essay-font);
+}
+
+body.obsidian-essay-formatter-enabled .markdown-reading-view .oe-essay-title {
+  margin: 0 !important;
+  padding-block: 1.5em 1em;
+  border-top: 1px solid var(--oe-essay-border);
+  color: var(--oe-essay-title-ink);
+  font-family: var(--oe-essay-font);
+  font-size: 1.45em;
+  font-weight: 600;
+  line-height: 1.6;
+  text-align: center;
+  text-indent: 0;
+}
+
+body.obsidian-essay-formatter-enabled .markdown-reading-view .oe-essay-paragraph {
+  padding-block: 0.55em;
+  font-size: 1.05em;
+  line-height: 2;
+  text-align: justify;
+  text-indent: 2em;
+}
+
+body.obsidian-essay-formatter-enabled .oe-essay-first {
+  border-start-start-radius: 10px;
+  border-start-end-radius: 10px;
+}
+
+body.obsidian-essay-formatter-enabled .oe-essay-last {
+  padding-bottom: 1.5em;
+  border-bottom: 1px solid var(--oe-essay-border);
+  border-end-start-radius: 10px;
+  border-end-end-radius: 10px;
+}
+
+@media (max-width: 600px) {
+  body.obsidian-essay-formatter-enabled {
+    --oe-essay-padding-inline: 1rem;
+  }
+}
