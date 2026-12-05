@@ -32,7 +32,6 @@ body.obsidian-essay-formatter-enabled .markdown-reading-view .oe-essay-block {
 body.obsidian-essay-formatter-enabled .markdown-reading-view .oe-essay-title {
   margin: 0 !important;
   padding-block: 1.5em 1em;
-  border-top: 1px solid var(--oe-essay-border);
   color: var(--oe-essay-title-ink);
   font-family: var(--oe-essay-font);
   font-size: 1.45em;
@@ -50,12 +49,14 @@ body.obsidian-essay-formatter-enabled .markdown-reading-view .oe-essay-paragraph
   text-indent: 2em;
 }
 
-body.obsidian-essay-formatter-enabled .oe-essay-first {
+body.obsidian-essay-formatter-enabled .markdown-reading-view .oe-essay-first {
+  padding-top: 1.5em;
+  border-top: 1px solid var(--oe-essay-border);
   border-start-start-radius: 10px;
   border-start-end-radius: 10px;
 }
 
-body.obsidian-essay-formatter-enabled .oe-essay-last {
+body.obsidian-essay-formatter-enabled .markdown-reading-view .oe-essay-last {
   padding-bottom: 1.5em;
   border-bottom: 1px solid var(--oe-essay-border);
   border-end-start-radius: 10px;

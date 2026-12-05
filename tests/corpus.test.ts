@@ -29,10 +29,11 @@ describe("real reference essay corpus", () => {
       const model = parseEssay(before);
       expect(model, filename).not.toBeNull();
       if (!model) continue;
-      expect(model.title.text.length, filename).toBeGreaterThan(0);
+      expect(model.title, filename).not.toBeNull();
+      expect(model.title?.text.length ?? 0, filename).toBeGreaterThan(0);
       expect(model.paragraphs.length, filename).toBeGreaterThan(0);
-      expect(model.startHeadingLine).toBeLessThan(model.startLine);
-      expect(model.endLine).toBeLessThan(model.endHeadingLine);
+      expect(model.startBoundaryLine).toBeLessThan(model.startLine);
+      expect(model.endLine).toBeLessThan(model.endBoundaryLine);
       expect(model.lines[0].isRegionStart).toBe(true);
       expect(model.lines[model.lines.length - 1].isRegionEnd).toBe(true);
       model.lines.forEach((line, index) => {
